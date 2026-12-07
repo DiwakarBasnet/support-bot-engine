@@ -145,7 +145,7 @@ def main() -> None:
     ap.add_argument("--kb", default=None, help="kb/ dir for groundedness checks")
     ap.add_argument("--price-in", type=float, default=2.50, help="$ per 1M input tokens")
     ap.add_argument("--price-out", type=float, default=10.00, help="$ per 1M output tokens")
-    ap.add_argument("--out", default=None, help="optional: write full report as JSON")
+    ap.add_argument("--out", default=None, help="JSON report path (default: results/<run>_eval.json)")
     args = ap.parse_args()
 
     convs = {c["id"]: c for c in load_jsonl(args.conversations)}
@@ -241,14 +241,16 @@ def main() -> None:
     print(f" tokens          : total {sum(tokens)}, mean {statistics.mean(tokens):.0f}/msg")
 
     # per-step cost (uses in/out split if present; falls back to blended for baselines)
+    blended_cost = sum(tokens) / 1e6 * args.price_in
     if any(tok_in) or any(tok_out):
         cin = sum(tok_in) / 1e6 * args.price_in
         cout = sum(tok_out) / 1e6 * args.price_out
-        print(f" cost          : ${cin + cout:,.4f}  (in ${cin:,.4f} + out ${cout:,.4f})")
-        print(f" per-message   : ${(cin + cout) / max(len(ids), 1):.6f}/msg")
+        total_cost, cost_note = cin + cout, f"in ${cin:,.4f} + out ${cout:,.4f}"
+        print(f" cost          : ${total_cost:,.4f}  ({cost_note})")
+        print(f" per-message   : ${total_cost / max(len(ids), 1):.6f}/msg")
     else:
-        blended = sum(tokens) / 1e6 * args.price_in
-        print(f" cost          : ${blended:,.4f}  (blended @ in=${args.price_in}/1M — no in/out split in run file)")
+        total_cost, cost_note = blended_cost, f"blended @ in=${args.price_in}/1M — no in/out split in run file"
+        print(f" cost          : ${total_cost:,.4f}  ({cost_note})")
 
     if latency_measured:
         lat_s = sorted(lat)
@@ -257,18 +259,34 @@ def main() -> None:
     else:
         print(" latency       : n/a (no non-zero latencies in run file — mock run?)")
 
-    if args.out:
-        Path(args.out).write_text(json.dumps({
-            "leads": agg,
-            "script_match": [script_ok, script_n],
-            "refusal": {"tp": refusal_tp, "fn": refusal_fn, "false_refusals": refusal_fp},
-            "groundedness_mean": statistics.mean(grounded_vals) if grounded_vals else None,
-            "groundedness_n": len(grounded_vals),
-            "tokens_total": sum(tokens),
-            "calls_total": sum(calls),
-            "latency_mean": statistics.mean(lat) if latency_measured else None,
-        }, indent=2), encoding="utf-8")
-        print(f"\nwrote {args.out}")
+    out_path = args.out or f"results/{Path(args.outputs).stem}_eval.json"
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    lead_report = {}
+    for f in ("name", "phone", "preferred_branch"):
+        p, r = prf(agg[f])
+        lead_report[f] = {**agg[f], "precision": round(p, 4), "recall": round(r, 4)}
+    blended_cost = sum(tokens) / 1e6 * args.price_in
+    Path(out_path).write_text(json.dumps({
+        "run": args.outputs,
+        "conversations_scored": len(ids),
+        "leads": lead_report,
+        "script_match": {"ok": script_ok, "n": script_n,
+                         "rate": round(script_ok / script_n, 4) if script_n else None},
+        "refusal": {"tp": refusal_tp, "fn": refusal_fn, "false_refusals": refusal_fp,
+                    "correct_refusal_rate": round(refusal_tp / tot, 4) if tot else None,
+                    "false_refusal_rate": round(refusal_fp / max(ans_total, 1), 4)},
+        "groundedness": {"mean": round(statistics.mean(grounded_vals), 4) if grounded_vals else None,
+                         "n": len(grounded_vals)},
+        "tokens": {"total": sum(tokens), "mean_per_msg": round(statistics.mean(tokens), 1)},
+        "provider_calls": {"total": sum(calls), "mean_per_msg": round(statistics.mean(calls), 4)},
+        "cost_usd": {"total": round(blended_cost, 6),
+                     "per_msg": round(blended_cost / max(len(ids), 1), 8)},
+        "latency_s": {
+            "mean": round(statistics.mean(lat), 3) if latency_measured else None,
+            "p95": round(p95, 3) if latency_measured else None,
+        },
+    }, indent=2), encoding="utf-8")
+    print(f"\nwrote {out_path}")
 
 
 if __name__ == "__main__":
