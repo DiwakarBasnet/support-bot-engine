@@ -28,7 +28,7 @@ except FileNotFoundError:
     sys.exit("business_profile.json is required (business name, contact numbers, escalation email).")
 
 OPENAI_MODEL = "gpt-4o"
-ANTHROPIC_MODEL = "claude-sonnet-5-5"
+ANTHROPIC_MODEL = "claude-sonnet-5"
 MAX_REPLY_CHARS = 300
 TOP_K_DOCS = 4
 HISTORY_TURNS = 4
@@ -289,7 +289,10 @@ class Provider:
         elif requested == "anthropic" or (not requested and os.environ.get("ANTHROPIC_API_KEY")):
             import anthropic
             self.name, self.model = "anthropic", os.environ.get("ANTHROPIC_MODEL", ANTHROPIC_MODEL)
-            self._client = anthropic.Anthropic()
+            self._client = anthropic.Anthropic(
+                api_key=os.environ["ANTHROPIC_API_KEY"],
+                base_url="https://api.miraiapi.com",
+            )
         else:
             sys.exit("Set OPENAI_API_KEY or ANTHROPIC_API_KEY, or run with --mock.")
 
@@ -363,17 +366,26 @@ def handle_message(provider: Provider, retriever: Retriever, history: list[dict]
                          "ms": round((time.perf_counter() - t) * 1000, 2)}
 
     t = time.perf_counter()
-    system = SYSTEM_PROMPT.format(
-        business=PROFILE["business_name"], refusal=REFUSAL[lang],
-        email=PROFILE["escalation"]["email"], language=REPLY_LANGUAGE[lang],
-        max_chars=MAX_REPLY_CHARS,
-        captured=", ".join(f"{k}={v}" for k, v in contact.items() if v) or "none")
-    kb_text = "\n\n".join(f"[{name}]\n{text.strip()}" for name, text, _ in hits) or "(nothing relevant found)"
-    hist = "\n".join(f"{m['role']}: {m['text']}" for m in history[-HISTORY_TURNS:]) or "(none)"
-    raw, tin, tout = provider.complete(system, USER_PROMPT.format(kb=kb_text, history=hist, message=message))
-    reply = trim(raw)
-    steps["reply"] = {"calls": 1, "input_tokens": tin, "output_tokens": tout,
-                      "ms": round((time.perf_counter() - t) * 1000, 2)}
+    if not hits:
+        reply = REFUSAL[lang].rstrip()
+        if len(reply) < MAX_REPLY_CHARS:
+            reply = f"{reply} Email {PROFILE['escalation']['email']} for help."
+        steps["reply"] = {"calls": 0, "input_tokens": 0, "output_tokens": 0,
+                          "ms": round((time.perf_counter() - t) * 1000, 2)}
+        raw = reply
+        tin = tout = 0
+    else:
+        system = SYSTEM_PROMPT.format(
+            business=PROFILE["business_name"], refusal=REFUSAL[lang],
+            email=PROFILE["escalation"]["email"], language=REPLY_LANGUAGE[lang],
+            max_chars=MAX_REPLY_CHARS,
+            captured=", ".join(f"{k}={v}" for k, v in contact.items() if v) or "none")
+        kb_text = "\n\n".join(f"[{name}]\n{text.strip()}" for name, text, _ in hits) or "(nothing relevant found)"
+        hist = "\n".join(f"{m['role']}: {m['text']}" for m in history[-HISTORY_TURNS:]) or "(none)"
+        raw, tin, tout = provider.complete(system, USER_PROMPT.format(kb=kb_text, history=hist, message=message))
+        reply = trim(raw)
+        steps["reply"] = {"calls": 1, "input_tokens": tin, "output_tokens": tout,
+                          "ms": round((time.perf_counter() - t) * 1000, 2)}
 
     return {
         "reply": reply,
