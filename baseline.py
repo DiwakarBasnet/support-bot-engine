@@ -37,7 +37,7 @@ CONVERSATIONS = ROOT / "conversations.jsonl"
 
 # Hardcoded on purpose. There is no routing and no fallback.
 OPENAI_MODEL = "gpt-4o"
-ANTHROPIC_MODEL = "claude-sonnet-5-5"
+ANTHROPIC_MODEL = "claude-sonnet-5"
 
 MAX_REPLY_CHARS = 300
 
@@ -86,7 +86,10 @@ class Provider:
 
             self.name = "anthropic"
             self.model = os.environ.get("ANTHROPIC_MODEL", ANTHROPIC_MODEL)
-            self._client = anthropic.Anthropic()
+            self._client = anthropic.Anthropic(
+                api_key=os.environ["ANTHROPIC_API_KEY"],
+                base_url="https://api.miraiapi.com",
+            )
         else:
             sys.exit(
                 "No provider key found. Set OPENAI_API_KEY or ANTHROPIC_API_KEY, "
