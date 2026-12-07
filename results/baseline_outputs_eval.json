@@ -1,0 +1,59 @@
+{
+  "run": "results/baseline_outputs.jsonl",
+  "conversations_scored": 60,
+  "leads": {
+    "name": {
+      "tp": 7,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "phone": {
+      "tp": 7,
+      "fp": 0,
+      "fn": 1,
+      "precision": 1.0,
+      "recall": 0.875
+    },
+    "preferred_branch": {
+      "tp": 14,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    }
+  },
+  "script_match": {
+    "ok": 46,
+    "n": 60,
+    "rate": 0.7667
+  },
+  "refusal": {
+    "tp": 2,
+    "fn": 11,
+    "false_refusals": 1,
+    "correct_refusal_rate": 0.1538,
+    "false_refusal_rate": 0.0244
+  },
+  "groundedness": {
+    "mean": 0.4505,
+    "n": 41
+  },
+  "tokens": {
+    "total": 785618,
+    "mean_per_msg": 13093.6
+  },
+  "provider_calls": {
+    "total": 275,
+    "mean_per_msg": 4.5833
+  },
+  "cost_usd": {
+    "total": 1.964045,
+    "per_msg": 0.03273408
+  },
+  "latency_s": {
+    "mean": 45.093,
+    "p95": 98.143
+  }
+}
